@@ -627,7 +627,8 @@ export default function POS() {
             </div>
 
             {(paymentMethod === "Loan" ||
-              paymentMethod === "GCash") && (
+              paymentMethod === "GCash" ||
+              paymentMethod === "Cash") && (
               <div className="pos-field">
                 <label>
                   Customer Name
