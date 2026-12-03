@@ -40,7 +40,7 @@ const formatDate = (timestamp) => {
   });
 };
 
-const getMonthKey = (timestamp) => {
+const getDateKey = (timestamp) => {
   const date =
     typeof timestamp?.toDate === "function"
       ? timestamp.toDate()
@@ -48,15 +48,7 @@ const getMonthKey = (timestamp) => {
 
   if (Number.isNaN(date.getTime())) return "";
 
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-};
-
-const formatMonthLabel = (monthKey) => {
-  const [year, month] = monthKey.split("-").map(Number);
-  return new Date(year, month - 1, 1).toLocaleDateString("en-PH", {
-    month: "long",
-    year: "numeric",
-  });
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 };
 
 // Thermal receipt settings (change to 58 for a 58mm printer).
@@ -128,8 +120,15 @@ export default function TransactionRecord() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("All");
-  const [currentYear] = useState(() => String(new Date().getFullYear()));
-  const [monthFilter, setMonthFilter] = useState(() => getMonthKey(new Date()));
+  const [dateRange, setDateRange] = useState(() => {
+    const today = new Date();
+    const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+    const monthEnd = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+    const toDateKey = (date) =>
+      `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+
+    return { from: toDateKey(monthStart), to: toDateKey(monthEnd) };
+  });
   const [search, setSearch] = useState("");
   const [selectedTransaction, setSelectedTransaction] = useState(null);
 
@@ -178,8 +177,10 @@ export default function TransactionRecord() {
     return transactions.filter((transaction) => {
       const matchesMethod =
         filter === "All" || transaction.paymentMethod === filter;
-      const matchesMonth =
-        monthFilter === "All" || getMonthKey(transaction.createdAt) === monthFilter;
+      const transactionDate = getDateKey(transaction.createdAt);
+      const matchesDateRange =
+        (!dateRange.from || transactionDate >= dateRange.from) &&
+        (!dateRange.to || transactionDate <= dateRange.to);
 
       const query = search.toLowerCase().trim();
 
@@ -195,27 +196,9 @@ export default function TransactionRecord() {
             .includes(query)
         );
 
-      return matchesMethod && matchesMonth && matchesSearch;
+      return matchesMethod && matchesDateRange && matchesSearch;
     });
-  }, [transactions, filter, monthFilter, search]);
-
-  const availableMonths = useMemo(() => {
-    const years = new Set([
-      currentYear,
-      ...transactions
-        .map((transaction) => getMonthKey(transaction.createdAt).slice(0, 4))
-        .filter(Boolean),
-    ]);
-
-    return [...years]
-      .flatMap((year) =>
-        Array.from(
-          { length: 12 },
-          (_, index) => `${year}-${String(index + 1).padStart(2, "0")}`
-        )
-      )
-      .sort((monthA, monthB) => monthB.localeCompare(monthA));
-  }, [transactions, currentYear]);
+  }, [transactions, filter, dateRange, search]);
 
   const startOfToday = new Date();
   startOfToday.setHours(0, 0, 0, 0);
@@ -639,19 +622,36 @@ const handleRemoveTransaction = async (transactionId) => {
 
         <div className="transaction-toolbar">
           <div className="transaction-filters">
-            <select
-              className="transaction-month-filter"
-              aria-label="Filter transactions by month"
-              value={monthFilter}
-              onChange={(event) => setMonthFilter(event.target.value)}
-            >
-              <option value="All">All months</option>
-              {availableMonths.map((month) => (
-                <option key={month} value={month}>
-                  {formatMonthLabel(month)}
-                </option>
-              ))}
-            </select>
+            <label className="transaction-date-filter-group">
+              <span>From</span>
+              <input
+                type="date"
+                className="transaction-date-filter"
+                aria-label="From date"
+                value={dateRange.from}
+                onChange={(event) =>
+                  setDateRange((current) => ({
+                    ...current,
+                    from: event.target.value,
+                  }))
+                }
+              />
+            </label>
+            <label className="transaction-date-filter-group">
+              <span>To</span>
+              <input
+                type="date"
+                className="transaction-date-filter"
+                aria-label="To date"
+                value={dateRange.to}
+                onChange={(event) =>
+                  setDateRange((current) => ({
+                    ...current,
+                    to: event.target.value,
+                  }))
+                }
+              />
+            </label>
 
             {["Cash", "GCash", "Loan"].map((method) => (
               <button
