@@ -531,6 +531,12 @@
   color: var(--text-secondary, #777);
 }
 
+.loan-list-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .loan-count {
   padding: 7px 12px;
   border-radius: 20px;
@@ -758,6 +764,11 @@
 
   .loan-list-header {
     align-items: flex-start;
+  }
+
+  .loan-list-header-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
   }
 
   .loan-list-header h2 {

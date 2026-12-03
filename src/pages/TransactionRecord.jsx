@@ -132,6 +132,7 @@ export default function TransactionRecord() {
   const [search, setSearch] = useState("");
   const [selectedTransaction, setSelectedTransaction] = useState(null);
 
+  const [showLoanList, setShowLoanList] = useState(false);
   const [selectedLoan, setSelectedLoan] = useState(null);
   const [paymentAmount, setPaymentAmount] = useState("");
   const [payingLoan, setPayingLoan] = useState(false);
@@ -541,82 +542,97 @@ const handleRemoveTransaction = async (transactionId) => {
       <p>Manage customer outstanding loan balances.</p>
     </div>
 
-    <span className="loan-count">
-      {loanTransactions.length} Outstanding
-    </span>
+    <div className="loan-list-header-actions">
+      <span className="loan-count">
+        {loanTransactions.length} Outstanding
+      </span>
+      <button
+        type="button"
+        className="transaction-view-btn"
+        aria-expanded={showLoanList}
+        aria-controls="outstanding-loan-list"
+        onClick={() => setShowLoanList((showing) => !showing)}
+      >
+        {showLoanList ? "Hide Loan List" : "Show Loan List"}
+      </button>
+    </div>
   </div>
 
-  {loanSuccess && (
-    <div className="loan-success-message">{loanSuccess}</div>
-  )}
-
-  <div className="loan-table-wrapper">
-    <table className="loan-table">
-      <thead>
-        <tr>
-          <th>Customer</th>
-          <th>Transaction ID</th>
-          <th>Date</th>
-          <th>Original Amount</th>
-          <th>Remaining Balance</th>
-          <th>Status</th>
-          <th>Action</th>
-        </tr>
-      </thead>
-
-      <tbody>
-        {loanTransactions.length === 0 ? (
-          <tr>
-            <td colSpan="7" className="transaction-empty">
-              No outstanding loans.
-            </td>
-          </tr>
-        ) : (
-          loanTransactions.map((loan) => (
-            <tr key={loan.id}>
-              <td>
-                <strong>
-                  {loan.customerName || "Walk-in Customer"}
-                </strong>
-              </td>
-
-              <td>
-                #{loan.id.slice(0, 8).toUpperCase()}
-              </td>
-
-              <td>{formatDate(loan.createdAt)}</td>
-
-              <td>{formatMoney(loan.totalAmount)}</td>
-
-              <td className="loan-remaining">
-                {formatMoney(loan.balanceDue)}
-              </td>
-
-              <td>
-                <span className="transaction-status unpaid">
-                  {loan.paymentStatus || "UNPAID"}
-                </span>
-              </td>
-
-              <td>
-                <button
-                  type="button"
-                  className="loan-pay-btn"
-                  onClick={() => {
-                    setSelectedLoan(loan.id);
-                    setPaymentAmount("");
-                    setLoanError("");
-                    setLoanSuccess("");
-                  }}
-                >
-                  Pay Loan
-                </button>
-              </td>
-            </tr>
-          ))
+  <div id="outstanding-loan-list">
+    {showLoanList && (
+      <>
+        {loanSuccess && (
+          <div className="loan-success-message">{loanSuccess}</div>
         )}
-      </tbody>
-    </table>
+
+        <div className="loan-table-wrapper">
+          <table className="loan-table">
+            <thead>
+              <tr>
+                <th>Customer</th>
+                <th>Transaction ID</th>
+                <th>Date</th>
+                <th>Original Amount</th>
+                <th>Remaining Balance</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              {loanTransactions.length === 0 ? (
+                <tr>
+                  <td colSpan="7" className="transaction-empty">
+                    No outstanding loans.
+                  </td>
+                </tr>
+              ) : (
+                loanTransactions.map((loan) => (
+                  <tr key={loan.id}>
+                    <td>
+                      <strong>
+                        {loan.customerName || "Walk-in Customer"}
+                      </strong>
+                    </td>
+
+                    <td>#{loan.id.slice(0, 8).toUpperCase()}</td>
+
+                    <td>{formatDate(loan.createdAt)}</td>
+
+                    <td>{formatMoney(loan.totalAmount)}</td>
+
+                    <td className="loan-remaining">
+                      {formatMoney(loan.balanceDue)}
+                    </td>
+
+                    <td>
+                      <span className="transaction-status unpaid">
+                        {loan.paymentStatus || "UNPAID"}
+                      </span>
+                    </td>
+
+                    <td>
+                      <button
+                        type="button"
+                        className="loan-pay-btn"
+                        onClick={() => {
+                          setSelectedLoan(loan.id);
+                          setPaymentAmount("");
+                          setLoanError("");
+                          setLoanSuccess("");
+                        }}
+                      >
+                        Pay Loan
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </>
+    )}
   </div>
 </div>
 
