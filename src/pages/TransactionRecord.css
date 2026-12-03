@@ -118,6 +118,22 @@
   font-size: 13px;
 }
 
+.transaction-month-filter {
+  width: 190px;
+  max-width: 100%;
+  padding: 11px 13px;
+  border: 1px solid #e7d8c5;
+  border-radius: 8px;
+  background: #faf7f2;
+  color: #493323;
+  outline: none;
+  font-size: 13px;
+}
+
+.transaction-month-filter:focus {
+  border-color: #a67c52;
+}
+
 .transaction-search:focus {
   border-color: #a67c52;
 }
@@ -457,6 +473,10 @@
   }
 
   .transaction-search {
+    width: 100%;
+  }
+
+  .transaction-month-filter {
     width: 100%;
   }
 

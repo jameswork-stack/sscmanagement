@@ -40,6 +40,25 @@ const formatDate = (timestamp) => {
   });
 };
 
+const getMonthKey = (timestamp) => {
+  const date =
+    typeof timestamp?.toDate === "function"
+      ? timestamp.toDate()
+      : new Date(timestamp);
+
+  if (Number.isNaN(date.getTime())) return "";
+
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+};
+
+const formatMonthLabel = (monthKey) => {
+  const [year, month] = monthKey.split("-").map(Number);
+  return new Date(year, month - 1, 1).toLocaleDateString("en-PH", {
+    month: "long",
+    year: "numeric",
+  });
+};
+
 // Thermal receipt settings (change to 58 for a 58mm printer).
 const RECEIPT_WIDTH = 58;
 const RECEIPT_NAME = "Sureshots Coffee";
@@ -109,6 +128,8 @@ export default function TransactionRecord() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("All");
+  const [currentYear] = useState(() => String(new Date().getFullYear()));
+  const [monthFilter, setMonthFilter] = useState(() => getMonthKey(new Date()));
   const [search, setSearch] = useState("");
   const [selectedTransaction, setSelectedTransaction] = useState(null);
 
@@ -157,6 +178,8 @@ export default function TransactionRecord() {
     return transactions.filter((transaction) => {
       const matchesMethod =
         filter === "All" || transaction.paymentMethod === filter;
+      const matchesMonth =
+        monthFilter === "All" || getMonthKey(transaction.createdAt) === monthFilter;
 
       const query = search.toLowerCase().trim();
 
@@ -172,17 +195,49 @@ export default function TransactionRecord() {
             .includes(query)
         );
 
-      return matchesMethod && matchesSearch;
+      return matchesMethod && matchesMonth && matchesSearch;
     });
-  }, [transactions, filter, search]);
+  }, [transactions, filter, monthFilter, search]);
 
-  const totalSales = transactions.reduce(
+  const availableMonths = useMemo(() => {
+    const years = new Set([
+      currentYear,
+      ...transactions
+        .map((transaction) => getMonthKey(transaction.createdAt).slice(0, 4))
+        .filter(Boolean),
+    ]);
+
+    return [...years]
+      .flatMap((year) =>
+        Array.from(
+          { length: 12 },
+          (_, index) => `${year}-${String(index + 1).padStart(2, "0")}`
+        )
+      )
+      .sort((monthA, monthB) => monthB.localeCompare(monthA));
+  }, [transactions, currentYear]);
+
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const startOfTomorrow = new Date(startOfToday);
+  startOfTomorrow.setDate(startOfTomorrow.getDate() + 1);
+
+  const todayTransactions = transactions.filter((transaction) => {
+    const createdAt = transaction.createdAt?.toMillis?.();
+    return (
+      Number.isFinite(createdAt) &&
+      createdAt >= startOfToday.getTime() &&
+      createdAt < startOfTomorrow.getTime()
+    );
+  });
+
+  const totalSales = todayTransactions.reduce(
     (sum, transaction) =>
       sum + Number(transaction.totalAmount || 0),
     0
   );
 
-  const cashSales = transactions
+  const cashSales = todayTransactions
     .filter((transaction) => transaction.paymentMethod === "Cash")
     .reduce(
       (sum, transaction) =>
@@ -190,7 +245,7 @@ export default function TransactionRecord() {
       0
     );
 
-  const gcashSales = transactions
+  const gcashSales = todayTransactions
     .filter((transaction) => transaction.paymentMethod === "GCash")
     .reduce(
       (sum, transaction) =>
@@ -198,7 +253,7 @@ export default function TransactionRecord() {
       0
     );
 
-  const loanBalance = transactions
+  const loanBalance = todayTransactions
     .filter((transaction) => transaction.paymentMethod === "Loan")
     .reduce(
       (sum, transaction) =>
@@ -469,27 +524,27 @@ const handleRemoveTransaction = async (transactionId) => {
 
       <div className="transaction-summary">
         <div className="transaction-summary-card">
-          <span>Total Sales</span>
+          <span>Today's Sales</span>
           <strong>{formatMoney(totalSales)}</strong>
-          <small>{transactions.length} transactions</small>
+          <small>{todayTransactions.length} transactions today</small>
         </div>
 
         <div className="transaction-summary-card">
-          <span>Cash Sales</span>
+          <span>Today's Cash Sales</span>
           <strong>{formatMoney(cashSales)}</strong>
-          <small>Cash payments</small>
+          <small>Cash payments today</small>
         </div>
 
         <div className="transaction-summary-card">
-          <span>GCash Sales</span>
+          <span>Today's GCash Sales</span>
           <strong>{formatMoney(gcashSales)}</strong>
-          <small>GCash payments</small>
+          <small>GCash payments today</small>
         </div>
 
         <div className="transaction-summary-card">
-          <span>Outstanding Loans</span>
+          <span>Today's Outstanding Loans</span>
           <strong>{formatMoney(loanBalance)}</strong>
-          <small>Unpaid customer balances</small>
+          <small>Unpaid balances from today's loans</small>
         </div>
       </div>
 
@@ -584,16 +639,32 @@ const handleRemoveTransaction = async (transactionId) => {
 
         <div className="transaction-toolbar">
           <div className="transaction-filters">
-            {["All", "Cash", "GCash", "Loan"].map((method) => (
+            <select
+              className="transaction-month-filter"
+              aria-label="Filter transactions by month"
+              value={monthFilter}
+              onChange={(event) => setMonthFilter(event.target.value)}
+            >
+              <option value="All">All months</option>
+              {availableMonths.map((month) => (
+                <option key={month} value={month}>
+                  {formatMonthLabel(month)}
+                </option>
+              ))}
+            </select>
+
+            {["Cash", "GCash", "Loan"].map((method) => (
               <button
                 key={method}
                 type="button"
                 className={`transaction-filter-btn ${
                   filter === method ? "active" : ""
                 }`}
-                onClick={() => setFilter(method)}
+                onClick={() =>
+                  setFilter(filter === method ? "All" : method)
+                }
               >
-                {method === "All" ? "All Transactions" : method}
+                {method}
               </button>
             ))}
           </div>
