@@ -135,6 +135,7 @@ export default function TransactionRecord() {
   const [showLoanList, setShowLoanList] = useState(false);
   const [selectedLoan, setSelectedLoan] = useState(null);
   const [paymentAmount, setPaymentAmount] = useState("");
+  const [loanPaymentMethod, setLoanPaymentMethod] = useState("Cash");
   const [payingLoan, setPayingLoan] = useState(false);
   const [loanError, setLoanError] = useState("");
   const [loanSuccess, setLoanSuccess] = useState("");
@@ -315,6 +316,7 @@ export default function TransactionRecord() {
           newBalance === 0 ? "PAID" : "PARTIALLY PAID",
         loanPayments: arrayUnion({
           amount,
+          paymentMethod: loanPaymentMethod,
           paidAt: Timestamp.now(),
         }),
       });
@@ -618,6 +620,7 @@ const handleRemoveTransaction = async (transactionId) => {
                         onClick={() => {
                           setSelectedLoan(loan.id);
                           setPaymentAmount("");
+                          setLoanPaymentMethod("Cash");
                           setLoanError("");
                           setLoanSuccess("");
                         }}
@@ -925,6 +928,19 @@ const handleRemoveTransaction = async (transactionId) => {
         </small>
       </div>
 
+      <div className="loan-payment-input">
+        <label htmlFor="loanPaymentMethod">Payment Method</label>
+        <select
+          id="loanPaymentMethod"
+          value={loanPaymentMethod}
+          onChange={(event) => setLoanPaymentMethod(event.target.value)}
+          disabled={payingLoan}
+        >
+          <option value="Cash">Cash</option>
+          <option value="GCash">GCash</option>
+        </select>
+      </div>
+
       {loanError && (
         <div className="loan-error-message">{loanError}</div>
       )}
@@ -1021,6 +1037,24 @@ const handleRemoveTransaction = async (transactionId) => {
                 </div>
               ))}
             </div>
+
+            {selectedRecord.paymentMethod === "Loan" &&
+              selectedRecord.loanPayments?.length > 0 && (
+                <>
+                  <h3 className="transaction-detail-title">Loan Payment History</h3>
+                  <div className="transaction-detail-items">
+                    {selectedRecord.loanPayments.map((payment, index) => (
+                      <div className="transaction-detail-item" key={index}>
+                        <div>
+                          <strong>{payment.paymentMethod || "Payment method not recorded"}</strong>
+                          <small>{formatDate(payment.paidAt)}</small>
+                        </div>
+                        <strong>{formatMoney(payment.amount)}</strong>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
 
             <div className="transaction-detail-totals">
               <div>

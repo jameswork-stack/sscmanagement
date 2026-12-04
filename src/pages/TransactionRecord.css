@@ -689,7 +689,8 @@
   font-weight: 600;
 }
 
-.loan-payment-input input {
+.loan-payment-input input,
+.loan-payment-input select {
   width: 100%;
   padding: 12px;
   border: 1px solid var(--border-color, #ddd);
@@ -699,7 +700,8 @@
   outline: none;
 }
 
-.loan-payment-input input:focus {
+.loan-payment-input input:focus,
+.loan-payment-input select:focus {
   border-color: #003d7a;
 }
 
