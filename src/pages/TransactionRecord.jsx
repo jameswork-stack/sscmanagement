@@ -121,13 +121,8 @@ export default function TransactionRecord() {
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("All");
   const [dateRange, setDateRange] = useState(() => {
-    const today = new Date();
-    const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
-    const monthEnd = new Date(today.getFullYear(), today.getMonth() + 1, 0);
-    const toDateKey = (date) =>
-      `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-
-    return { from: toDateKey(monthStart), to: toDateKey(monthEnd) };
+    const today = getDateKey(new Date());
+    return { from: today, to: today };
   });
   const [search, setSearch] = useState("");
   const [selectedTransaction, setSelectedTransaction] = useState(null);
@@ -175,15 +170,22 @@ export default function TransactionRecord() {
     return () => unsubscribe();
   }, []);
 
+  const dateFilteredTransactions = useMemo(
+    () =>
+      transactions.filter((transaction) => {
+        const transactionDate = getDateKey(transaction.createdAt);
+        return (
+          (!dateRange.from || transactionDate >= dateRange.from) &&
+            (!dateRange.to || transactionDate <= dateRange.to)
+        );
+      }),
+    [transactions, dateRange]
+  );
+
   const filteredTransactions = useMemo(() => {
-    return transactions.filter((transaction) => {
+    return dateFilteredTransactions.filter((transaction) => {
       const matchesMethod =
         filter === "All" || transaction.paymentMethod === filter;
-      const transactionDate = getDateKey(transaction.createdAt);
-      const matchesDateRange =
-        (!dateRange.from || transactionDate >= dateRange.from) &&
-        (!dateRange.to || transactionDate <= dateRange.to);
-
       const query = search.toLowerCase().trim();
 
       const matchesSearch =
@@ -198,31 +200,17 @@ export default function TransactionRecord() {
             .includes(query)
         );
 
-      return matchesMethod && matchesDateRange && matchesSearch;
+      return matchesMethod && matchesSearch;
     });
-  }, [transactions, filter, dateRange, search]);
+  }, [dateFilteredTransactions, filter, search]);
 
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
-  const startOfTomorrow = new Date(startOfToday);
-  startOfTomorrow.setDate(startOfTomorrow.getDate() + 1);
-
-  const todayTransactions = transactions.filter((transaction) => {
-    const createdAt = transaction.createdAt?.toMillis?.();
-    return (
-      Number.isFinite(createdAt) &&
-      createdAt >= startOfToday.getTime() &&
-      createdAt < startOfTomorrow.getTime()
-    );
-  });
-
-  const totalSales = todayTransactions.reduce(
+  const totalSales = dateFilteredTransactions.reduce(
     (sum, transaction) =>
       sum + Number(transaction.totalAmount || 0),
     0
   );
 
-  const cashSales = todayTransactions
+  const cashSales = dateFilteredTransactions
     .filter((transaction) => transaction.paymentMethod === "Cash")
     .reduce(
       (sum, transaction) =>
@@ -230,7 +218,7 @@ export default function TransactionRecord() {
       0
     );
 
-  const gcashSales = todayTransactions
+  const gcashSales = dateFilteredTransactions
     .filter((transaction) => transaction.paymentMethod === "GCash")
     .reduce(
       (sum, transaction) =>
@@ -238,7 +226,7 @@ export default function TransactionRecord() {
       0
     );
 
-  const loanBalance = todayTransactions
+  const loanBalance = dateFilteredTransactions
     .filter((transaction) => transaction.paymentMethod === "Loan")
     .reduce(
       (sum, transaction) =>
@@ -508,29 +496,64 @@ const handleRemoveTransaction = async (transactionId) => {
 
       {error && <div className="transaction-error">{error}</div>}
 
+      <div className="transaction-date-range">
+        <label className="transaction-date-filter-group">
+          <span>From</span>
+          <input
+            type="date"
+            className="transaction-date-filter"
+            aria-label="From date"
+            value={dateRange.from}
+            onChange={(event) =>
+              setDateRange((current) => ({
+                ...current,
+                from: event.target.value,
+              }))
+            }
+          />
+        </label>
+        <label className="transaction-date-filter-group">
+          <span>To</span>
+          <input
+            type="date"
+            className="transaction-date-filter"
+            aria-label="To date"
+            value={dateRange.to}
+            onChange={(event) =>
+              setDateRange((current) => ({
+                ...current,
+                to: event.target.value,
+              }))
+            }
+          />
+        </label>
+      </div>
+
       <div className="transaction-summary">
         <div className="transaction-summary-card">
-          <span>Today's Sales</span>
+          <span>Total Sales</span>
           <strong>{formatMoney(totalSales)}</strong>
-          <small>{todayTransactions.length} transactions today</small>
+          <small>
+            {dateFilteredTransactions.length} transactions in selected dates
+          </small>
         </div>
 
         <div className="transaction-summary-card">
-          <span>Today's Cash Sales</span>
+          <span>Cash Sales</span>
           <strong>{formatMoney(cashSales)}</strong>
-          <small>Cash payments today</small>
+          <small>Cash payments in selected dates</small>
         </div>
 
         <div className="transaction-summary-card">
-          <span>Today's GCash Sales</span>
+          <span>GCash Sales</span>
           <strong>{formatMoney(gcashSales)}</strong>
-          <small>GCash payments today</small>
+          <small>GCash payments in selected dates</small>
         </div>
 
         <div className="transaction-summary-card">
-          <span>Today's Outstanding Loans</span>
+          <span>Outstanding Loans</span>
           <strong>{formatMoney(loanBalance)}</strong>
-          <small>Unpaid balances from today's loans</small>
+          <small>Unpaid balances from selected dates</small>
         </div>
       </div>
 
@@ -641,37 +664,6 @@ const handleRemoveTransaction = async (transactionId) => {
 
         <div className="transaction-toolbar">
           <div className="transaction-filters">
-            <label className="transaction-date-filter-group">
-              <span>From</span>
-              <input
-                type="date"
-                className="transaction-date-filter"
-                aria-label="From date"
-                value={dateRange.from}
-                onChange={(event) =>
-                  setDateRange((current) => ({
-                    ...current,
-                    from: event.target.value,
-                  }))
-                }
-              />
-            </label>
-            <label className="transaction-date-filter-group">
-              <span>To</span>
-              <input
-                type="date"
-                className="transaction-date-filter"
-                aria-label="To date"
-                value={dateRange.to}
-                onChange={(event) =>
-                  setDateRange((current) => ({
-                    ...current,
-                    to: event.target.value,
-                  }))
-                }
-              />
-            </label>
-
             {["Cash", "GCash", "Loan"].map((method) => (
               <button
                 key={method}
