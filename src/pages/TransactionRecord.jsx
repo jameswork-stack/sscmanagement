@@ -10,6 +10,8 @@ import {
   Timestamp,
   deleteDoc,
   getDoc,
+  query,
+  where,
 } from "firebase/firestore";
 import { db } from "../firebase/firebase";
 import "./TransactionRecord.css";
@@ -39,6 +41,8 @@ const formatDate = (timestamp) => {
     minute: "2-digit",
   });
 };
+
+const round2 = (value) => Number(Number(value).toFixed(2));
 
 const getDateKey = (timestamp) => {
   const date =
@@ -94,7 +98,12 @@ function createReceiptPDF(record) {
     amount("Change", record.change);
   }
   if (record.paymentMethod === "Loan") amount("Remaining Balance", record.balanceDue);
-  add(`Status: ${record.paymentStatus || (record.paymentMethod === "Loan" ? "UNPAID" : "PAID")}`);
+  const receiptStatus =
+    record.status === "CANCELLED"
+      ? "CANCELLED"
+      : record.paymentStatus ||
+        (record.paymentMethod === "Loan" ? "UNPAID" : "PAID");
+  add(`Status: ${receiptStatus}`);
   rule();
   add("Thank you for your purchase!", 9, false, true);
   add("Please come again.", 8, false, true);
@@ -137,7 +146,7 @@ export default function TransactionRecord() {
 
   const [activeMenu, setActiveMenu] = useState(null);
   const [menuPosition, setMenuPosition] = useState(null);
-  const [removingId, setRemovingId] = useState(null);
+  const [processingId, setProcessingId] = useState(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const menuRef = useRef(null);
 
@@ -204,13 +213,17 @@ export default function TransactionRecord() {
     });
   }, [dateFilteredTransactions, filter, search]);
 
-  const totalSales = dateFilteredTransactions.reduce(
+  const nonCancelledTransactions = dateFilteredTransactions.filter(
+    (transaction) => transaction.status !== "CANCELLED"
+  );
+
+  const totalSales = nonCancelledTransactions.reduce(
     (sum, transaction) =>
       sum + Number(transaction.totalAmount || 0),
     0
   );
 
-  const cashSales = dateFilteredTransactions
+  const cashSales = nonCancelledTransactions
     .filter((transaction) => transaction.paymentMethod === "Cash")
     .reduce(
       (sum, transaction) =>
@@ -218,7 +231,7 @@ export default function TransactionRecord() {
       0
     );
 
-  const gcashSales = dateFilteredTransactions
+  const gcashSales = nonCancelledTransactions
     .filter((transaction) => transaction.paymentMethod === "GCash")
     .reduce(
       (sum, transaction) =>
@@ -226,7 +239,7 @@ export default function TransactionRecord() {
       0
     );
 
-  const loanBalance = dateFilteredTransactions
+  const loanBalance = nonCancelledTransactions
     .filter((transaction) => transaction.paymentMethod === "Loan")
     .reduce(
       (sum, transaction) =>
@@ -238,6 +251,7 @@ export default function TransactionRecord() {
       return transactions.filter(
         (transaction) =>
           transaction.paymentMethod === "Loan" &&
+          transaction.status !== "CANCELLED" &&
           Number(transaction.balanceDue || 0) > 0
       );
     }, [transactions]);
@@ -248,6 +262,10 @@ export default function TransactionRecord() {
 
   const selectedRecord = selectedTransaction
     ? transactions.find((item) => item.id === selectedTransaction)
+    : null;
+
+  const activeTransaction = activeMenu
+    ? transactions.find((item) => item.id === activeMenu)
     : null;
 
     const handlePayLoan = async () => {
@@ -286,6 +304,10 @@ export default function TransactionRecord() {
 
       if (loanData.paymentMethod !== "Loan") {
         throw new Error("This transaction is not a loan.");
+      }
+
+      if (loanData.status === "CANCELLED") {
+        throw new Error("This loan transaction has been canceled.");
       }
 
       const currentBalance = Number(loanData.balanceDue || 0);
@@ -362,7 +384,10 @@ const toggleActionMenu = (event, transactionId) => {
 
   const rect = event.currentTarget.getBoundingClientRect();
   const menuWidth = 160;
-  const menuHeight = isAdmin ? 200 : 152;
+  const menuRecord = transactions.find((item) => item.id === transactionId);
+  const menuHeight = isAdmin
+    ? (menuRecord?.status === "CANCELLED" ? 170 : 210)
+    : 152;
 
   const top =
     rect.bottom + menuHeight + 8 > window.innerHeight
@@ -439,7 +464,7 @@ const handleReceipt = (transactionId, action) => {
 };
 
 const handleRemoveTransaction = async (transactionId) => {
-  if (!isAdmin || removingId) return;
+  if (!isAdmin || processingId) return;
 
   const confirmed = window.confirm(
     "Are you sure you want to permanently remove this transaction? This action cannot be undone."
@@ -447,7 +472,7 @@ const handleRemoveTransaction = async (transactionId) => {
 
   if (!confirmed) return;
 
-  setRemovingId(transactionId);
+  setProcessingId(transactionId);
   setError("");
   closeActionMenu();
 
@@ -480,7 +505,168 @@ const handleRemoveTransaction = async (transactionId) => {
     console.error("Remove transaction error:", error);
     setError(error.message || "Unable to remove transaction.");
   } finally {
-    setRemovingId(null);
+    setProcessingId(null);
+  }
+};
+
+const handleCancelTransaction = async (transactionId) => {
+  if (!isAdmin || processingId) return;
+
+  const confirmed = window.confirm(
+    "Mark this transaction as canceled? Its ingredients will be returned to inventory, and it will no longer count as a sale."
+  );
+
+  if (!confirmed) return;
+
+  setProcessingId(transactionId);
+  setError("");
+  closeActionMenu();
+
+  try {
+    const user = getAuth().currentUser;
+    if (!user) throw new Error("You must be logged in.");
+
+    const userSnapshot = await getDoc(doc(db, "users", user.uid));
+    if (
+      !userSnapshot.exists() ||
+      String(userSnapshot.data().role || "").trim().toLowerCase() !== "admin"
+    ) {
+      throw new Error("Only administrators can cancel transactions.");
+    }
+
+    const transactionRef = doc(db, "transactions", transactionId);
+    await runTransaction(db, async (firestoreTransaction) => {
+      const transactionSnapshot = await firestoreTransaction.get(transactionRef);
+
+      if (!transactionSnapshot.exists()) {
+        throw new Error("Transaction not found.");
+      }
+
+      const transactionData = transactionSnapshot.data();
+      if (transactionData.status === "CANCELLED") {
+        throw new Error("This transaction has already been canceled.");
+      }
+
+      let movements = transactionData.stockMovements;
+      const hasStoredMovements = Array.isArray(movements);
+
+      if (!hasStoredMovements) {
+        const logsSnapshot = await firestoreTransaction.get(
+          query(
+            collection(db, "inventoryMovementLogs"),
+            where("transactionId", "==", transactionId)
+          )
+        );
+        const saleLogs = logsSnapshot.docs
+          .map((movementDoc) => movementDoc.data())
+          .filter((movement) => movement.type === "SALE_DEDUCTION");
+
+        if (saleLogs.length > 0) {
+          movements = saleLogs.map((movement) => ({
+            itemId: movement.itemId,
+            itemName: movement.itemName,
+            quantityType: movement.quantityType,
+            usedQuantity: movement.usedQuantity,
+          }));
+        } else {
+          const requirements = new Map();
+          (transactionData.items || []).forEach((product) => {
+            const productQuantity = Number(product.quantity || 0);
+            (product.ingredients || []).forEach((ingredient) => {
+              const usedQuantity =
+                Number(ingredient.quantity || 0) * productQuantity;
+              if (!ingredient.id || !Number.isFinite(usedQuantity) || usedQuantity <= 0) {
+                return;
+              }
+              const current = requirements.get(ingredient.id) || {
+                itemId: ingredient.id,
+                itemName: ingredient.itemName || "",
+                quantityType: ingredient.quantityType,
+                usedQuantity: 0,
+              };
+              current.usedQuantity = round2(current.usedQuantity + usedQuantity);
+              requirements.set(ingredient.id, current);
+            });
+          });
+          movements = [...requirements.values()];
+        }
+      }
+
+      const requirements = new Map();
+      movements.forEach((movement) => {
+        const usedQuantity = Number(movement.usedQuantity);
+        if (
+          !movement.itemId ||
+          !Number.isFinite(usedQuantity) ||
+          usedQuantity <= 0
+        ) {
+          throw new Error("Inventory usage details are invalid; this transaction was not canceled.");
+        }
+        const existing = requirements.get(movement.itemId) || {
+          itemId: movement.itemId,
+          itemName: movement.itemName || "",
+          quantityType: movement.quantityType,
+          usedQuantity: 0,
+        };
+        existing.usedQuantity = round2(existing.usedQuantity + usedQuantity);
+        requirements.set(movement.itemId, existing);
+      });
+
+      if (requirements.size === 0 && !hasStoredMovements) {
+        throw new Error("Inventory usage details are unavailable; this transaction was not canceled.");
+      }
+
+      const inventoryEntries = await Promise.all(
+        [...requirements.values()].map(async (requirement) => {
+          const itemRef = doc(db, "inventoryItems", requirement.itemId);
+          const itemSnapshot = await firestoreTransaction.get(itemRef);
+          return { requirement, itemRef, itemSnapshot };
+        })
+      );
+
+      const restoredAt = Timestamp.now();
+      inventoryEntries.forEach(({ requirement, itemRef, itemSnapshot }) => {
+        if (!itemSnapshot.exists()) {
+          throw new Error(`Inventory item ${requirement.itemName || requirement.itemId} no longer exists.`);
+        }
+        const inventory = itemSnapshot.data();
+        if (inventory.quantityType !== requirement.quantityType) {
+          throw new Error(`Unit mismatch for ${inventory.itemName}; this transaction was not canceled.`);
+        }
+        const previousQuantity = Number(inventory.quantity);
+        if (!Number.isFinite(previousQuantity)) {
+          throw new Error(`Invalid inventory quantity for ${inventory.itemName}.`);
+        }
+        const newQuantity = round2(previousQuantity + requirement.usedQuantity);
+
+        firestoreTransaction.update(itemRef, {
+          quantity: newQuantity,
+          updatedAt: restoredAt,
+        });
+        firestoreTransaction.set(doc(collection(db, "inventoryMovementLogs")), {
+          itemId: requirement.itemId,
+          itemName: inventory.itemName,
+          quantityType: inventory.quantityType,
+          type: "CANCELLATION_RESTOCK",
+          transactionId,
+          restoredQuantity: requirement.usedQuantity,
+          previousQuantity,
+          newQuantity,
+          createdAt: restoredAt,
+        });
+      });
+
+      firestoreTransaction.update(transactionRef, {
+        status: "CANCELLED",
+        cancelledAt: restoredAt,
+        cancelledBy: user.uid,
+      });
+    });
+  } catch (error) {
+    console.error("Cancel transaction error:", error);
+    setError(error.message || "Unable to cancel transaction.");
+  } finally {
+    setProcessingId(null);
   }
 };
 
@@ -490,7 +676,7 @@ const handleRemoveTransaction = async (transactionId) => {
       <div className="transaction-header">
         <div>
           <h1>Transaction Records</h1>
-          <p>View and monitor all completed POS transactions.</p>
+          <p>View all POS transactions, including canceled sales.</p>
         </div>
       </div>
 
@@ -534,7 +720,7 @@ const handleRemoveTransaction = async (transactionId) => {
           <span>Total Sales</span>
           <strong>{formatMoney(totalSales)}</strong>
           <small>
-            {dateFilteredTransactions.length} transactions in selected dates
+            {nonCancelledTransactions.length} sales in selected dates
           </small>
         </div>
 
@@ -760,12 +946,16 @@ const handleRemoveTransaction = async (transactionId) => {
                     <td>
                       <span
                         className={`transaction-status ${
-                          transaction.paymentStatus === "UNPAID"
-                            ? "unpaid"
-                            : "paid"
+                          transaction.status === "CANCELLED"
+                            ? "cancelled"
+                            : transaction.paymentStatus === "UNPAID"
+                              ? "unpaid"
+                              : "paid"
                         }`}
                       >
-                        {transaction.paymentStatus || "PAID"}
+                        {transaction.status === "CANCELLED"
+                          ? "CANCELLED"
+                          : transaction.paymentStatus || "PAID"}
                       </span>
                     </td>
 
@@ -778,7 +968,7 @@ const handleRemoveTransaction = async (transactionId) => {
                         }
                         aria-label="Transaction actions"
                         aria-expanded={activeMenu === transaction.id}
-                        disabled={removingId === transaction.id}
+                        disabled={processingId === transaction.id}
                       >
                         ⋮
                       </button>
@@ -826,11 +1016,25 @@ const handleRemoveTransaction = async (transactionId) => {
         <span>↓</span> Save PDF
       </button>
 
+      {isAdmin &&
+        activeTransaction &&
+        activeTransaction.status !== "CANCELLED" && (
+        <button
+          type="button"
+          className="transaction-action-cancel"
+          disabled={processingId !== null}
+          onClick={() => handleCancelTransaction(activeMenu)}
+        >
+          <span>↶</span>
+          Mark as Cancel
+        </button>
+      )}
+
       {isAdmin && (
         <button
           type="button"
           className="transaction-action-remove"
-          disabled={removingId !== null}
+          disabled={processingId !== null}
           onClick={() => handleRemoveTransaction(activeMenu)}
         >
           <span>⌫</span>
@@ -998,8 +1202,12 @@ const handleRemoveTransaction = async (transactionId) => {
               </div>
 
               <div>
-                <span>Payment Status</span>
-                <strong>{selectedRecord.paymentStatus}</strong>
+                <span>Status</span>
+                <strong>
+                  {selectedRecord.status === "CANCELLED"
+                    ? "CANCELLED"
+                    : selectedRecord.paymentStatus || "PAID"}
+                </strong>
               </div>
 
               <div>

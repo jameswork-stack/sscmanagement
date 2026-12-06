@@ -250,6 +250,11 @@
   color: #a36a19;
 }
 
+.transaction-status.cancelled {
+  background: #fff0ee;
+  color: #c0392b;
+}
+
 /* ACTIONS */
 
 .transaction-view-btn {
@@ -873,6 +878,10 @@
 }
 
 .transaction-action-dropdown .transaction-action-remove {
+  color: #c0392b;
+}
+
+.transaction-action-dropdown .transaction-action-cancel {
   color: #c0392b;
 }
 

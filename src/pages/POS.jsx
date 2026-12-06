@@ -415,6 +415,12 @@ export default function POS() {
 
         transaction.set(transactionRef, {
           items: saleItems,
+          stockMovements: stockMovements.map((movement) => ({
+            itemId: movement.itemId,
+            itemName: movement.itemName,
+            quantityType: movement.quantityType,
+            usedQuantity: movement.usedQuantity,
+          })),
           subtotal: currentSubtotalCents / 100,
           discountPercent,
           discountAmount: currentDiscountCents / 100,
