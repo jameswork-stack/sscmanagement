@@ -633,6 +633,19 @@
   color: var(--text-primary, #222);
 }
 
+.loan-payment-log-modal {
+  max-width: 520px;
+}
+
+.loan-payment-log-empty {
+  padding: 18px;
+  border-radius: 9px;
+  background: #faf7f2;
+  color: #8b8178;
+  font-size: 13px;
+  text-align: center;
+}
+
 .loan-payment-header {
   display: flex;
   justify-content: space-between;

@@ -135,6 +135,7 @@ export default function TransactionRecord() {
   });
   const [search, setSearch] = useState("");
   const [selectedTransaction, setSelectedTransaction] = useState(null);
+  const [selectedLoanPaymentLog, setSelectedLoanPaymentLog] = useState(null);
 
   const [showLoanList, setShowLoanList] = useState(false);
   const [selectedLoan, setSelectedLoan] = useState(null);
@@ -217,27 +218,57 @@ export default function TransactionRecord() {
     (transaction) => transaction.status !== "CANCELLED"
   );
 
-  const totalSales = nonCancelledTransactions.reduce(
+  const salesTransactions = nonCancelledTransactions.filter(
+    (transaction) => transaction.paymentMethod !== "Loan"
+  );
+
+  const loanPaymentsInDateRange = transactions
+    .filter(
+      (transaction) =>
+        transaction.paymentMethod === "Loan" &&
+        transaction.status !== "CANCELLED"
+    )
+    .flatMap((transaction) =>
+      (transaction.loanPayments || []).filter((payment) => {
+        const paymentDate = getDateKey(payment.paidAt);
+        return (
+          (!dateRange.from || paymentDate >= dateRange.from) &&
+          (!dateRange.to || paymentDate <= dateRange.to)
+        );
+      })
+    );
+
+  const totalSales = salesTransactions.reduce(
     (sum, transaction) =>
       sum + Number(transaction.totalAmount || 0),
     0
+  ) + loanPaymentsInDateRange.reduce(
+    (sum, payment) => sum + Number(payment.amount || 0),
+    0
   );
 
-  const cashSales = nonCancelledTransactions
+  const cashSales = salesTransactions
     .filter((transaction) => transaction.paymentMethod === "Cash")
     .reduce(
       (sum, transaction) =>
         sum + Number(transaction.totalAmount || 0),
       0
-    );
+    ) + loanPaymentsInDateRange
+      .filter((payment) => payment.paymentMethod === "Cash")
+      .reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
 
-  const gcashSales = nonCancelledTransactions
+  const gcashSales = salesTransactions
     .filter((transaction) => transaction.paymentMethod === "GCash")
     .reduce(
       (sum, transaction) =>
         sum + Number(transaction.totalAmount || 0),
       0
-    );
+    ) + loanPaymentsInDateRange
+      .filter((payment) => payment.paymentMethod === "GCash")
+      .reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+
+  const salesCount =
+    salesTransactions.length + loanPaymentsInDateRange.length;
 
   const loanBalance = nonCancelledTransactions
     .filter((transaction) => transaction.paymentMethod === "Loan")
@@ -262,6 +293,10 @@ export default function TransactionRecord() {
 
   const selectedRecord = selectedTransaction
     ? transactions.find((item) => item.id === selectedTransaction)
+    : null;
+
+  const loanPaymentLogRecord = selectedLoanPaymentLog
+    ? transactions.find((item) => item.id === selectedLoanPaymentLog)
     : null;
 
   const activeTransaction = activeMenu
@@ -388,10 +423,12 @@ const toggleActionMenu = (event, transactionId) => {
   const menuHeight = isAdmin
     ? (menuRecord?.status === "CANCELLED" ? 170 : 210)
     : 152;
+  const adjustedMenuHeight =
+    menuHeight + (menuRecord?.paymentMethod === "Loan" ? 44 : 0);
 
   const top =
-    rect.bottom + menuHeight + 8 > window.innerHeight
-      ? Math.max(8, rect.top - menuHeight - 6)
+    rect.bottom + adjustedMenuHeight + 8 > window.innerHeight
+      ? Math.max(8, rect.top - adjustedMenuHeight - 6)
       : rect.bottom + 6;
 
   const left = Math.max(
@@ -720,7 +757,7 @@ const handleCancelTransaction = async (transactionId) => {
           <span>Total Sales</span>
           <strong>{formatMoney(totalSales)}</strong>
           <small>
-            {nonCancelledTransactions.length} sales in selected dates
+            {salesCount} sales and loan payments in selected dates
           </small>
         </div>
 
@@ -1009,6 +1046,19 @@ const handleCancelTransaction = async (transactionId) => {
         View Details
       </button>
 
+      {activeTransaction?.paymentMethod === "Loan" && (
+        <button
+          type="button"
+          onClick={() => {
+            setSelectedLoanPaymentLog(activeMenu);
+            closeActionMenu();
+          }}
+        >
+          <span>↻</span>
+          View Payment Log
+        </button>
+      )}
+
       <button type="button" onClick={() => handleReceipt(activeMenu, "print")}>
         <span>▤</span> Print Receipt
       </button>
@@ -1163,6 +1213,91 @@ const handleCancelTransaction = async (transactionId) => {
     </div>
   </div>
 )}
+
+      {loanPaymentLogRecord && (
+        <div
+          className="transaction-modal-overlay"
+          onClick={() => setSelectedLoanPaymentLog(null)}
+        >
+          <div
+            className="transaction-modal loan-payment-log-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Loan payment log"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="transaction-modal-header">
+              <div>
+                <h2>Loan Payment Log</h2>
+                <p>
+                  {loanPaymentLogRecord.customerName || "Walk-in Customer"} ·
+                  {" "}#{loanPaymentLogRecord.id.slice(0, 8).toUpperCase()}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedLoanPaymentLog(null)}
+                aria-label="Close"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="loan-payment-info">
+              <div>
+                <span>Original Loan Amount</span>
+                <strong>{formatMoney(loanPaymentLogRecord.totalAmount)}</strong>
+              </div>
+              <div>
+                <span>Total Payments</span>
+                <strong>
+                  {formatMoney(
+                    (loanPaymentLogRecord.loanPayments || []).reduce(
+                      (sum, payment) => sum + Number(payment.amount || 0),
+                      0
+                    )
+                  )}
+                </strong>
+              </div>
+              <div className="loan-balance-highlight">
+                <span>Remaining Balance</span>
+                <strong>{formatMoney(loanPaymentLogRecord.balanceDue)}</strong>
+              </div>
+            </div>
+
+            <h3 className="transaction-detail-title">Payment History</h3>
+            {(loanPaymentLogRecord.loanPayments || []).length > 0 ? (
+              <div className="transaction-detail-items">
+                {loanPaymentLogRecord.loanPayments.map((payment, index) => (
+                  <div className="transaction-detail-item" key={index}>
+                    <div>
+                      <strong>Payment {index + 1}</strong>
+                      <small>{formatDate(payment.paidAt)}</small>
+                      <small>
+                        {payment.paymentMethod ||
+                          "Payment method not recorded"}
+                      </small>
+                    </div>
+                    <strong>{formatMoney(payment.amount)}</strong>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="loan-payment-log-empty">
+                No payments have been recorded for this loan yet.
+              </p>
+            )}
+
+            <button
+              type="button"
+              className="transaction-close-btn"
+              onClick={() => setSelectedLoanPaymentLog(null)}
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
 
       {selectedRecord && (
         <div

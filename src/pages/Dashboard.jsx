@@ -141,17 +141,34 @@ export default function Dashboard() {
         item.status === "SOLD" &&
         isWithinPeriod(item.createdAt, period, now)
     );
+    const soldTransactions = transactions.filter(
+      (item) => item.status === "SOLD"
+    );
 
     const periodExpenses = expenses.filter((item) =>
       isWithinPeriod(item.createdAt, period, now)
     );
 
-    const totalSales = sales.reduce(
-      (sum, item) => sum + Number(item.totalAmount || 0),
-      0
-    );
+    let totalSales = 0;
+    let transactionCount = 0;
 
-    
+    soldTransactions.forEach((item) => {
+      if (item.paymentMethod !== "Loan") {
+        if (isWithinPeriod(item.createdAt, period, now)) {
+          totalSales += Number(item.totalAmount || 0);
+          transactionCount++;
+        }
+        return;
+      }
+
+      (item.loanPayments || []).forEach((payment) => {
+        if (isWithinPeriod(payment.paidAt, period, now)) {
+          totalSales += Number(payment.amount || 0);
+          transactionCount++;
+        }
+      });
+    });
+
 const inventoryMap = new Map(
   inventory.map((item) => [item.id, item])
 );
@@ -160,7 +177,7 @@ const inventoryMap = new Map(
 // This helps reconstruct the quantity before sales deductions.
 const allUsage = new Map();
 
-transactions
+soldTransactions
   .filter((transaction) => transaction.status === "SOLD")
   .forEach((transaction) => {
     (transaction.items || []).forEach((product) => {
@@ -277,16 +294,26 @@ const totalCogs =
       })
     );
 
-    sales.forEach((item) => {
-      const date = toDate(item.createdAt);
-      if (!date) return;
+    soldTransactions.forEach((item) => {
+      const addToGraph = (timestamp, amount) => {
+        const date = toDate(timestamp);
+        if (!date || !isWithinPeriod(timestamp, period, now)) return;
 
-      const index =
-        period === "today"
-          ? date.getHours()
-          : date.getDate() - 1;
+        const index =
+          period === "today"
+            ? date.getHours()
+            : date.getDate() - 1;
 
-      graph[index].sales += Number(item.totalAmount || 0);
+        graph[index].sales += Number(amount || 0);
+      };
+
+      if (item.paymentMethod === "Loan") {
+        (item.loanPayments || []).forEach((payment) => {
+          addToGraph(payment.paidAt, payment.amount);
+        });
+      } else {
+        addToGraph(item.createdAt, item.totalAmount);
+      }
     });
 
     return {
@@ -296,7 +323,7 @@ const totalCogs =
       totalExpenses,
       netIncome,
       missingCogsCount,
-      transactionCount: sales.length,
+      transactionCount,
       graph,
     };
   }, [transactions, expenses, inventory, period, now]);
